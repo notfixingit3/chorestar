@@ -5,6 +5,7 @@
   <p>Designed for an Amazon Echo Show 15. Equally useful from a phone.</p>
 
   <p>
+    <a href="https://github.com/notfixingit3/chorestar/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/notfixingit3/chorestar/actions/workflows/ci.yml/badge.svg"></a>
     <a href="https://github.com/notfixingit3/chorestar/actions/workflows/docker-publish.yml"><img alt="Build status" src="https://github.com/notfixingit3/chorestar/actions/workflows/docker-publish.yml/badge.svg?branch=dev"></a>
     <a href="https://github.com/notfixingit3/chorestar/tags"><img alt="Latest tag" src="https://img.shields.io/github/v/tag/notfixingit3/chorestar?label=release&sort=semver"></a>
     <a href="https://github.com/notfixingit3/chorestar/pkgs/container/chorestar"><img alt="GHCR image" src="https://img.shields.io/badge/GHCR-container-4f7cff"></a>
@@ -124,13 +125,18 @@ PORT=8080 npm start
 
 Open `http://127.0.0.1:8080`.
 
-Run the API, persistence, concurrency, asset-isolation, and PIN regression suite with:
+[CI](.github/workflows/ci.yml) runs on pull requests targeting `main` or `dev`, and on pushes to those branches. It installs from the lockfile with Node.js 20 (the same major version as the `node:20-alpine` image) and runs the test suite. There is no separate lint, typecheck, or application build script.
+
+Run the same checks locally:
 
 ```bash
+npm ci
 npm test
 ```
 
-Build the same container artifact used by GitHub Actions with:
+`npm test` covers the API, persistence, concurrency, asset-isolation, and PIN regression suite.
+
+Build a local container image with:
 
 ```bash
 docker build -t chorestar:local .
@@ -150,7 +156,9 @@ ChoreStar is designed for a trusted household network. Put it behind HTTPS and a
 
 ## Release Pipeline
 
-Pushes to `dev` run the test suite and publish a development container. Tags matching `v*` publish semver container tags through [GitHub Actions](.github/workflows/docker-publish.yml).
+Pull requests get a pass/fail signal from [CI](.github/workflows/ci.yml) (`npm ci` and `npm test`) before merge. That workflow does not publish an image.
+
+Pushes to `dev` and tags matching `v*` publish container tags through [docker-publish.yml](.github/workflows/docker-publish.yml). Pushes to `dev` also run the test suite before the image is pushed.
 
 For example, tag `v0.0.1-beta.6` publishes:
 
