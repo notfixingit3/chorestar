@@ -8,7 +8,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible": "^5.2.8",
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "canvas-confetti": "^1.9.4",
     "express": "^4.19.2",
     "lucide": "^1.25.0"
