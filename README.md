@@ -31,8 +31,8 @@ It is intentionally self-hosted, touch-friendly, dependency-light, and usable on
 | **Household continuity** | Posts time-limited notes and pauses routines for a member or the whole household. |
 | **Activity history** | Records completed and reopened chores plus claimed rewards in a parent-facing timeline. |
 | **Parent management** | Manages members, chores, household context, approvals, rewards, points, and reset actions. |
-| **Shared-device safety** | Protects management actions with a server-verified PIN and an HttpOnly parent session. |
-| **Multi-device sync** | Uses server-authoritative mutations and revisions so one device cannot silently overwrite another. |
+| **Shared-device safety** | Protects management actions with a server-verified PIN and stateless, cryptographically signed parent sessions. |
+| **Multi-device sync** | Uses Server-Sent Events (SSE) for instant, real-time syncing and server-authoritative mutations so one device cannot silently overwrite another. |
 | **Resilient display** | Bundles its font, icons, and celebration assets and includes a screen wake-lock control. |
 
 ## Built For The Room
@@ -57,7 +57,9 @@ flowchart LR
     C --> G[Parent PIN session]
 ```
 
-- The Node/Express service owns the canonical household state.
+- The Node/Express service owns the canonical household state. Daily reset routines respect the configured process timezone (via the `TZ` environment variable, defaulting to `America/Phoenix`) and client-reported date headers.
+- Updates are pushed to all screens in real time using Server-Sent Events (SSE), keeping devices synchronized instantly.
+- Parent session locks are stateless and cryptographically signed using an HMAC-SHA256 secret (stored in `state.json`), surviving container restarts and updates.
 - Chore completion and reward claims are validated and applied atomically by the server.
 - Administrative saves carry a revision number; stale writes receive the latest state instead of overwriting it.
 - Daily and selected-day chores refresh each morning. Weekly chores carry through until Monday.
@@ -77,7 +79,7 @@ docker run -d \
   --restart unless-stopped \
   -p 8282:80 \
   -v "$PWD/data:/app/data" \
-  ghcr.io/notfixingit3/chorestar:0.0.1-beta.6
+  ghcr.io/notfixingit3/chorestar:0.0.1-beta.7
 ```
 
 Open `http://<docker-host>:8282` and confirm the container is healthy:
@@ -97,7 +99,7 @@ ssh house@docker1
 cd /opt/stacks/chorestar
 
 mkdir -p data
-printf 'CHORESTAR_TAG=0.0.1-beta.6\n' > .env
+printf 'CHORESTAR_TAG=0.0.1-beta.7\n' > .env
 
 docker compose pull
 docker compose up -d
@@ -160,10 +162,10 @@ Pull requests get a pass/fail signal from [CI](.github/workflows/ci.yml) (`npm c
 
 Pushes to `dev` and tags matching `v*` publish container tags through [docker-publish.yml](.github/workflows/docker-publish.yml). Pushes to `dev` also run the test suite before the image is pushed.
 
-For example, tag `v0.0.1-beta.6` publishes:
+For example, tag `v0.0.1-beta.7` publishes:
 
 ```text
-ghcr.io/notfixingit3/chorestar:0.0.1-beta.6
+ghcr.io/notfixingit3/chorestar:0.0.1-beta.7
 ```
 
 The application version is read from `package.json` and exposed by both `/healthz` and `/api/state`.

@@ -1,3 +1,5 @@
+process.env.TZ = process.env.TZ || 'America/Phoenix';
+
 const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
@@ -15,9 +17,38 @@ const ASSET_PATHS = new Map([
     ['/vendor/atkinson-400.woff2', path.join(__dirname, 'node_modules/@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-400-normal.woff2')],
     ['/vendor/atkinson-700.woff2', path.join(__dirname, 'node_modules/@fontsource/atkinson-hyperlegible/files/atkinson-hyperlegible-latin-700-normal.woff2')]
 ]);
+const CLIENT_MODULES_DIR = path.join(__dirname, 'js');
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function resolvePublicAsset(urlPath) {
+    if (ASSET_PATHS.has(urlPath)) return ASSET_PATHS.get(urlPath);
+    if (!urlPath.startsWith('/js/') || urlPath.includes('\0')) return null;
+    const relative = urlPath.slice(1);
+    if (!relative.endsWith('.js') || relative.includes('..')) return null;
+    const resolved = path.resolve(__dirname, relative);
+    if (!resolved.startsWith(CLIENT_MODULES_DIR + path.sep)) return null;
+    return fs.existsSync(resolved) ? resolved : null;
+}
+
 function dateString(date = new Date()) {
+    const tz = process.env.TZ;
+    if (tz) {
+        try {
+            const formatter = new Intl.DateTimeFormat('en-US', {
+                timeZone: tz,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            });
+            const parts = formatter.formatToParts(date);
+            const month = parts.find(p => p.type === 'month').value;
+            const day = parts.find(p => p.type === 'day').value;
+            const year = parts.find(p => p.type === 'year').value;
+            return `${year}-${month}-${day}`;
+        } catch (e) {
+            console.error(`Invalid TZ environment variable "${tz}":`, e.message);
+        }
+    }
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
@@ -325,12 +356,38 @@ function parseCookies(header = '') {
     return Object.fromEntries(header.split(';').map(part => part.trim().split('=').map(decodeURIComponent)).filter(pair => pair.length === 2));
 }
 
+function createSessionToken(secret) {
+    const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
+    const data = `${expiresAt}`;
+    const signature = crypto.createHmac('sha256', secret).update(data).digest('base64url');
+    return `${expiresAt}.${signature}`;
+}
+
+function verifySessionToken(token, secret) {
+    if (!token || !token.includes('.')) return false;
+    const [expiresAtStr, signature] = token.split('.');
+    const expiresAt = Number.parseInt(expiresAtStr, 10);
+    if (!Number.isFinite(expiresAt) || expiresAt < Date.now()) return false;
+    
+    const expectedSignature = crypto.createHmac('sha256', secret).update(expiresAtStr).digest('base64url');
+    const signatureBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expectedSignature);
+    if (signatureBuf.length !== expectedBuf.length) return false;
+    
+    return crypto.timingSafeEqual(signatureBuf, expectedBuf);
+}
+
 function createApp(options = {}) {
     const app = express();
     const dataDir = options.dataDir || path.join(__dirname, 'data');
     const stateFile = path.join(dataDir, 'state.json');
-    const sessions = new Map();
-    let document = { revision: 0, state: createDefaultState(), pinHash: '' };
+    const sseClients = new Set();
+    let document = {
+        revision: 0,
+        state: createDefaultState(),
+        pinHash: '',
+        sessionSecret: crypto.randomBytes(32).toString('hex')
+    };
     let mutationQueue = Promise.resolve();
 
     fs.mkdirSync(dataDir, { recursive: true });
@@ -341,11 +398,17 @@ function createApp(options = {}) {
                 document = {
                     revision: cleanNumber(stored.revision, 0, Number.MAX_SAFE_INTEGER, 0),
                     state: normalizeState(stored.state),
-                    pinHash: typeof stored.pinHash === 'string' ? stored.pinHash : ''
+                    pinHash: typeof stored.pinHash === 'string' ? stored.pinHash : '',
+                    sessionSecret: typeof stored.sessionSecret === 'string' ? stored.sessionSecret : crypto.randomBytes(32).toString('hex')
                 };
             } else {
                 const legacyPin = /^\d{4}$/.test(stored.parentPin) ? hashPin(stored.parentPin) : '';
-                document = { revision: 0, state: normalizeState(stored), pinHash: legacyPin };
+                document = {
+                    revision: 0,
+                    state: normalizeState(stored),
+                    pinHash: legacyPin,
+                    sessionSecret: crypto.randomBytes(32).toString('hex')
+                };
             }
         } catch (error) {
             console.error('State file could not be read; starting from defaults:', error.message);
@@ -360,6 +423,17 @@ function createApp(options = {}) {
         state: document.state
     });
 
+    const broadcastState = () => {
+        const payload = JSON.stringify(envelope());
+        for (const client of sseClients) {
+            try {
+                client.res.write(`data: ${payload}\n\n`);
+            } catch (err) {
+                // Client might have disconnected, they'll be cleaned up by close event
+            }
+        }
+    };
+
     const persist = async () => {
         const temporaryFile = `${stateFile}.${process.pid}.tmp`;
         await fs.promises.writeFile(temporaryFile, JSON.stringify(document, null, 2), { encoding: 'utf8', mode: 0o600 });
@@ -369,7 +443,10 @@ function createApp(options = {}) {
     const mutate = handler => {
         const operation = mutationQueue.then(async () => {
             const result = await handler();
-            if (result !== false) await persist();
+            if (result !== false) {
+                await persist();
+                broadcastState();
+            }
             return result;
         });
         mutationQueue = operation.catch(() => {});
@@ -379,12 +456,7 @@ function createApp(options = {}) {
     const hasAdminSession = req => {
         if (!document.pinHash) return true;
         const token = parseCookies(req.headers.cookie).chorestar_admin;
-        const expiresAt = token && sessions.get(token);
-        if (!expiresAt || expiresAt < Date.now()) {
-            if (token) sessions.delete(token);
-            return false;
-        }
-        return true;
+        return verifySessionToken(token, document.sessionSecret);
     };
 
     const requireAdmin = (req, res, next) => {
@@ -398,16 +470,25 @@ function createApp(options = {}) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Referrer-Policy', 'no-referrer');
         res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        
+        req.today = cleanDate(req.headers['x-chorestar-today']) || cleanDate(req.query.today) || dateString();
         next();
     });
 
     app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+    app.get('/js/:moduleName', (req, res, next) => {
+        const assetPath = resolvePublicAsset(`/js/${req.params.moduleName}`);
+        if (!assetPath) return res.status(404).send('Not found');
+        return res.type('application/javascript').sendFile(assetPath, error => {
+            if (error) next(error);
+        });
+    });
     app.get([...ASSET_PATHS.keys()], (req, res) => res.sendFile(ASSET_PATHS.get(req.path)));
     app.get('/healthz', (req, res) => res.json({ status: 'ok', version: APP_VERSION }));
 
     app.get('/api/state', async (req, res, next) => {
         try {
-            if (ensureCurrentDay(document.state)) {
+            if (ensureCurrentDay(document.state, req.today)) {
                 document.revision += 1;
                 await mutate(() => true);
             }
@@ -418,12 +499,40 @@ function createApp(options = {}) {
         }
     });
 
+    app.get('/api/state/sse', async (req, res, next) => {
+        try {
+            res.setHeader('Content-Type', 'text/event-stream');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+            res.flushHeaders();
+
+            await mutate(() => {
+                if (ensureCurrentDay(document.state, req.today)) {
+                    document.revision += 1;
+                    return true;
+                }
+                return false;
+            });
+
+            res.write(`data: ${JSON.stringify(envelope())}\n\n`);
+
+            const client = { res };
+            sseClients.add(client);
+
+            req.on('close', () => {
+                sseClients.delete(client);
+            });
+        } catch (error) {
+            next(error);
+        }
+    });
+
     app.post('/api/actions/toggle', async (req, res, next) => {
         try {
             const activeChoreId = cleanText(req.body?.activeChoreId, 128);
             let found = false;
             await mutate(() => {
-                ensureCurrentDay(document.state);
+                ensureCurrentDay(document.state, req.today);
                 const active = document.state.activeChores.find(chore => chore.id === activeChoreId);
                 if (!active) return false;
                 found = true;
@@ -514,8 +623,7 @@ function createApp(options = {}) {
         if (!/^\d{4}$/.test(pin) || !verifyPin(pin, document.pinHash)) {
             return res.status(401).json({ error: 'Incorrect PIN' });
         }
-        const token = crypto.randomBytes(32).toString('base64url');
-        sessions.set(token, Date.now() + SESSION_TTL_SECONDS * 1000);
+        const token = createSessionToken(document.sessionSecret);
         res.setHeader('Set-Cookie', `chorestar_admin=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}`);
         return res.json({ unlocked: true });
     });
@@ -530,7 +638,7 @@ function createApp(options = {}) {
                     return false;
                 }
                 document.state = normalizeState(req.body?.state);
-                ensureCurrentDay(document.state);
+                ensureCurrentDay(document.state, req.today);
                 document.revision += 1;
                 return true;
             });
@@ -568,7 +676,7 @@ function createApp(options = {}) {
                     });
                 }
                 document.state.approvals = document.state.approvals.filter(item => item.id !== approvalId);
-                ensureCurrentDay(document.state);
+                ensureCurrentDay(document.state, req.today);
                 document.revision += 1;
                 outcome = 'approved';
                 return true;
@@ -610,8 +718,8 @@ function createApp(options = {}) {
             if (!/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'PIN must contain exactly four digits' });
             await mutate(() => {
                 document.pinHash = hashPin(pin);
+                document.sessionSecret = crypto.randomBytes(32).toString('hex');
                 document.revision += 1;
-                sessions.clear();
                 return true;
             });
             return res.json({ success: true, ...envelope() });
@@ -624,8 +732,8 @@ function createApp(options = {}) {
         try {
             await mutate(() => {
                 document.pinHash = '';
+                document.sessionSecret = crypto.randomBytes(32).toString('hex');
                 document.revision += 1;
-                sessions.clear();
                 return true;
             });
             res.setHeader('Set-Cookie', 'chorestar_admin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
