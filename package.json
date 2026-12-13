@@ -1,6 +1,6 @@
 {
   "name": "chorestar",
-  "version": "0.0.1-beta.7",
+  "version": "0.0.1-beta.8",
   "description": "Self-hosted household chore board for shared displays and phones",
   "main": "server.js",
   "scripts": {
@@ -8,9 +8,9 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible": "^5.2.8",
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "canvas-confetti": "^1.9.4",
     "express": "^4.19.2",
-    "lucide": "^1.25.0"
+    "lucide": "^1.89.0"
   }
 }
