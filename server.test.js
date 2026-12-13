@@ -23,7 +23,7 @@ test('first run returns a complete seeded dashboard', async () => {
         const response = await fetch(`${baseUrl}/api/state`);
         const body = await response.json();
         assert.equal(response.status, 200);
-        assert.equal(body.version, '0.0.1-beta.7');
+        assert.equal(body.version, '0.0.1-beta.8');
         assert.ok(body.state.kids.length >= 1);
         assert.ok(body.state.activeChores.length >= 1);
         assert.match(body.state.lastResetDate, /^\d{4}-\d{2}-\d{2}$/);
@@ -83,6 +83,54 @@ test('upgrade preserves an existing household state file', async () => {
         assert.deepEqual(body.state.notes, []);
     } finally {
         await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+});
+
+test('pre-session state is backed up and migrated idempotently', () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chorestar-migration-'));
+    const stateFile = path.join(dataDir, 'state.json');
+    const existing = {
+        revision: 7,
+        pinHash: 'stored-pin-hash',
+        state: {
+            kids: [
+                { id: 'existing-child', name: 'Existing Child', color: '#123456', points: 87, role: 'kid', avatar: 'EC' },
+                { id: 'existing-parent', name: 'Existing Parent', color: '#654321', points: 0, role: 'parent', avatar: 'EP' }
+            ],
+            chores: [{ id: 'existing-chore', title: 'Existing chore', points: 13, frequency: 'daily', daysOfWeek: [], kidId: 'existing-child' }],
+            activeChores: [],
+            rewards: [{ id: 'existing-reward', title: 'Existing reward', cost: 75 }],
+            events: [{ id: 'existing-event', title: 'Existing event', date: '2026-08-01', time: '6:30 PM', color: '#123456' }],
+            lastResetDate: new Date().toLocaleDateString('en-CA')
+        }
+    };
+    const original = JSON.stringify(existing, null, 2);
+    fs.writeFileSync(stateFile, original);
+
+    try {
+        createApp({ dataDir });
+        const migrated = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+        const backups = fs.readdirSync(dataDir).filter(file => /^state\.json\..+\.bak$/.test(file));
+        assert.equal(backups.length, 1);
+        assert.equal(fs.readFileSync(path.join(dataDir, backups[0]), 'utf8'), original);
+        assert.equal(migrated.revision, existing.revision);
+        assert.equal(migrated.pinHash, existing.pinHash);
+        assert.match(migrated.sessionSecret, /^[a-f0-9]{64}$/);
+        assert.deepEqual(migrated.state.kids, existing.state.kids);
+        assert.deepEqual(migrated.state.chores[0].id, existing.state.chores[0].id);
+        assert.deepEqual(migrated.state.rewards, existing.state.rewards.map(reward => ({ ...reward, requiresApproval: false })));
+        assert.deepEqual(migrated.state.events, existing.state.events);
+        assert.deepEqual(migrated.state.approvals, []);
+        assert.deepEqual(migrated.state.history, []);
+        assert.deepEqual(migrated.state.exceptions, []);
+        assert.deepEqual(migrated.state.notes, []);
+
+        const firstMigration = fs.readFileSync(stateFile, 'utf8');
+        createApp({ dataDir });
+        assert.equal(fs.readFileSync(stateFile, 'utf8'), firstMigration);
+        assert.deepEqual(fs.readdirSync(dataDir).filter(file => /^state\.json\..+\.bak$/.test(file)), backups);
+    } finally {
         fs.rmSync(dataDir, { recursive: true, force: true });
     }
 });

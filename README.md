@@ -79,7 +79,7 @@ docker run -d \
   --restart unless-stopped \
   -p 8282:80 \
   -v "$PWD/data:/app/data" \
-  ghcr.io/notfixingit3/chorestar:0.0.1-beta.7
+  ghcr.io/notfixingit3/chorestar:0.0.1-beta.8
 ```
 
 Open `http://<docker-host>:8282` and confirm the container is healthy:
@@ -99,7 +99,7 @@ ssh house@docker1
 cd /opt/stacks/chorestar
 
 mkdir -p data
-printf 'CHORESTAR_TAG=0.0.1-beta.7\n' > .env
+printf 'CHORESTAR_TAG=0.0.1-beta.8\n' > .env
 
 docker compose pull
 docker compose up -d
@@ -147,8 +147,9 @@ docker build -t chorestar:local .
 ## Data And Security
 
 - Runtime data lives in `data/state.json`; mount `/app/data` to persistent storage.
-- Existing state files are migrated when read; upgrading retains members, points, chores, completions, rewards, and schedule entries.
-- Approvals, history, pauses, and notes are added as empty collections when upgrading an older state file.
+- Existing state files are migrated at startup; upgrading retains members, points, chores, completions, rewards, and schedule entries.
+- Before the first migration write, the original `state.json` is copied to a timestamped backup. A migrated file is not rewritten on subsequent restarts unless its state changes.
+- Approvals, history, pauses, and notes are added as empty collections when upgrading an older state file, and a missing parent-session signing secret is generated.
 - Legacy plaintext PINs are converted to a salted scrypt hash on the next write.
 - The parent PIN is never returned as part of browser state.
 - Only the application shell and explicitly allowed bundled assets are publicly served.
@@ -162,10 +163,10 @@ Pull requests get a pass/fail signal from [CI](.github/workflows/ci.yml) (`npm c
 
 Pushes to `dev` and tags matching `v*` publish container tags through [docker-publish.yml](.github/workflows/docker-publish.yml). Pushes to `dev` also run the test suite before the image is pushed.
 
-For example, tag `v0.0.1-beta.7` publishes:
+For example, tag `v0.0.1-beta.8` publishes:
 
 ```text
-ghcr.io/notfixingit3/chorestar:0.0.1-beta.7
+ghcr.io/notfixingit3/chorestar:0.0.1-beta.8
 ```
 
 The application version is read from `package.json` and exposed by both `/healthz` and `/api/state`.
@@ -173,3 +174,5 @@ The application version is read from `package.json` and exposed by both `/health
 ## Project Status
 
 ChoreStar is currently in beta. The household board, recurring and one-off chores, approvals, completion history, routine pauses, notes, rewards, synchronization, Docker delivery, and parent controls are functional. Future work will focus on feedback from real shared-display use, accessibility, and carefully scoped integrations that reduce household coordination work.
+
+See the [changelog](CHANGELOG.md) for release notes and the [revisit-later list](TODO.md) for upgrades that still need compatibility testing.

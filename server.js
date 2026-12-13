@@ -389,6 +389,7 @@ function createApp(options = {}) {
         sessionSecret: crypto.randomBytes(32).toString('hex')
     };
     let mutationQueue = Promise.resolve();
+    let storedDocument = null;
 
     fs.mkdirSync(dataDir, { recursive: true });
     if (fs.existsSync(stateFile)) {
@@ -401,6 +402,7 @@ function createApp(options = {}) {
                     pinHash: typeof stored.pinHash === 'string' ? stored.pinHash : '',
                     sessionSecret: typeof stored.sessionSecret === 'string' ? stored.sessionSecret : crypto.randomBytes(32).toString('hex')
                 };
+                storedDocument = stored;
             } else {
                 const legacyPin = /^\d{4}$/.test(stored.parentPin) ? hashPin(stored.parentPin) : '';
                 document = {
@@ -409,12 +411,25 @@ function createApp(options = {}) {
                     pinHash: legacyPin,
                     sessionSecret: crypto.randomBytes(32).toString('hex')
                 };
+                storedDocument = stored;
             }
         } catch (error) {
             console.error('State file could not be read; starting from defaults:', error.message);
         }
     }
     ensureCurrentDay(document.state);
+
+    if (storedDocument && JSON.stringify(document) !== JSON.stringify(storedDocument)) {
+        const backupFile = `${stateFile}.${new Date().toISOString().replace(/[:.]/g, '-')}.bak`;
+        const temporaryFile = `${stateFile}.${process.pid}.tmp`;
+        fs.copyFileSync(stateFile, backupFile, fs.constants.COPYFILE_EXCL);
+        try {
+            fs.writeFileSync(temporaryFile, JSON.stringify(document, null, 2), { encoding: 'utf8', mode: 0o600 });
+            fs.renameSync(temporaryFile, stateFile);
+        } finally {
+            if (fs.existsSync(temporaryFile)) fs.unlinkSync(temporaryFile);
+        }
+    }
 
     const envelope = () => ({
         version: APP_VERSION,

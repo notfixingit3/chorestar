@@ -174,7 +174,7 @@ async function boot() {
     initEventListeners();
     initWakeLock();
     refreshIcons();
-    document.getElementById('app-version').innerText = `Beta 7 · ${APP_VERSION}`;
+    document.getElementById('app-version').innerText = `Beta 8 · ${APP_VERSION}`;
 
     await syncWithServer();
     startServerSyncPolling();

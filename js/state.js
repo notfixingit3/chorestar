@@ -2,7 +2,7 @@
 
 import { getRelativeDateString, getTodayString, showToast } from './util.js';
 
-export const APP_VERSION = '0.0.1-beta.7';
+export const APP_VERSION = '0.0.1-beta.8';
 
 const STORAGE_KEYS = {
     KIDS: 'chorestar_kids',
@@ -142,7 +142,7 @@ export function applyServerEnvelope(envelope, rerender = true) {
     state = envelope.state;
     stateRevision = Number(envelope.revision) || 0;
     pinEnabled = Boolean(envelope.pinEnabled);
-    if (envelope.version) document.getElementById('app-version').innerText = `Beta 7 · ${envelope.version}`;
+    if (envelope.version) document.getElementById('app-version').innerText = `Beta 8 · ${envelope.version}`;
     lastStateString = JSON.stringify(state);
     saveLocalCache();
     setSyncStatus(true);
