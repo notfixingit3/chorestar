@@ -23,7 +23,7 @@ test('first run returns a complete seeded dashboard', async () => {
         const response = await fetch(`${baseUrl}/api/state`);
         const body = await response.json();
         assert.equal(response.status, 200);
-        assert.equal(body.version, '0.0.1-beta.6');
+        assert.equal(body.version, '0.0.1-beta.7');
         assert.ok(body.state.kids.length >= 1);
         assert.ok(body.state.activeChores.length >= 1);
         assert.match(body.state.lastResetDate, /^\d{4}-\d{2}-\d{2}$/);
@@ -91,6 +91,10 @@ test('only public assets are served', async () => {
     await withServer(async ({ baseUrl }) => {
         assert.equal((await fetch(`${baseUrl}/`)).status, 200);
         assert.equal((await fetch(`${baseUrl}/styles.css`)).status, 200);
+        assert.equal((await fetch(`${baseUrl}/app.js`)).status, 200);
+        assert.equal((await fetch(`${baseUrl}/js/util.js`)).status, 200);
+        assert.equal((await fetch(`${baseUrl}/js/state.js`)).status, 200);
+        assert.equal((await fetch(`${baseUrl}/js/../package.json`)).status, 404);
         assert.equal((await fetch(`${baseUrl}/package.json`)).status, 404);
         assert.equal((await fetch(`${baseUrl}/data/state.json`)).status, 404);
     });
@@ -376,4 +380,67 @@ test('parent PIN protects approval decisions', async () => {
         const body = await approved.json();
         assert.equal(body.state.activeChores.find(chore => chore.id === active.id).completed, true);
     });
+});
+
+test('stateless sessions survive server restart and SSE works', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chorestar-session-restart-'));
+    
+    // Start server 1
+    const server1 = createApp({ dataDir }).listen(0, '127.0.0.1');
+    await new Promise(resolve => server1.once('listening', resolve));
+    const baseUrl1 = `http://127.0.0.1:${server1.address().port}`;
+    
+    try {
+        // Set PIN (default is not configured, so we can set it directly without unlock)
+        const pinSet = await fetch(`${baseUrl1}/api/admin/pin`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: '4321' })
+        });
+        assert.equal(pinSet.status, 200);
+        
+        // Unlock and get cookie
+        const unlock = await fetch(`${baseUrl1}/api/admin/unlock`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: '4321' })
+        });
+        const cookie = unlock.headers.get('set-cookie').split(';')[0];
+        
+        // Check session validity on server 1
+        const sessionCheck1 = await fetch(`${baseUrl1}/api/admin/session`, {
+            headers: { Cookie: cookie }
+        }).then(res => res.json());
+        assert.equal(sessionCheck1.unlocked, true);
+        
+        // Test SSE on server 1
+        const controller = new AbortController();
+        const sseResponse = await fetch(`${baseUrl1}/api/state/sse`, { signal: controller.signal });
+        assert.equal(sseResponse.status, 200);
+        assert.equal(sseResponse.headers.get('content-type'), 'text/event-stream');
+        if (sseResponse.body) {
+            await sseResponse.body.cancel();
+        }
+        controller.abort();
+        
+        // Close server 1
+        await new Promise(resolve => server1.close(resolve));
+        
+        // Start server 2 pointing to the same data directory
+        const server2 = createApp({ dataDir }).listen(0, '127.0.0.1');
+        await new Promise(resolve => server2.once('listening', resolve));
+        const baseUrl2 = `http://127.0.0.1:${server2.address().port}`;
+        
+        try {
+            // Check session validity on server 2 (cookie should still be accepted!)
+            const sessionCheck2 = await fetch(`${baseUrl2}/api/admin/session`, {
+                headers: { Cookie: cookie }
+            }).then(res => res.json());
+            assert.equal(sessionCheck2.unlocked, true);
+        } finally {
+            await new Promise(resolve => server2.close(resolve));
+        }
+    } finally {
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    }
 });

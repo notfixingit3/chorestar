@@ -1,6 +1,6 @@
 {
   "name": "chorestar",
-  "version": "0.0.1-beta.6",
+  "version": "0.0.1-beta.7",
   "description": "Self-hosted household chore board for shared displays and phones",
   "main": "server.js",
   "scripts": {
