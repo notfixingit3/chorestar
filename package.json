@@ -11,6 +11,6 @@
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "canvas-confetti": "^1.9.4",
     "express": "^5.3.0",
-    "lucide": "^1.89.0"
+    "lucide": "^1.91.0"
   }
 }
