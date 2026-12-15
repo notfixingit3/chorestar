@@ -9,7 +9,7 @@
     <a href="https://github.com/notfixingit3/chorestar/actions/workflows/docker-publish.yml"><img alt="Build status" src="https://github.com/notfixingit3/chorestar/actions/workflows/docker-publish.yml/badge.svg?branch=dev"></a>
     <a href="https://github.com/notfixingit3/chorestar/tags"><img alt="Latest tag" src="https://img.shields.io/github/v/tag/notfixingit3/chorestar?label=release&sort=semver"></a>
     <a href="https://github.com/notfixingit3/chorestar/pkgs/container/chorestar"><img alt="GHCR image" src="https://img.shields.io/badge/GHCR-container-4f7cff"></a>
-    <img alt="Node 20" src="https://img.shields.io/badge/Node.js-20-3fa675">
+    <img alt="Node 24" src="https://img.shields.io/badge/Node.js-24-3fa675">
   </p>
 </div>
 
@@ -116,7 +116,7 @@ docker compose up -d
 
 ## Local Development
 
-Requirements: Node.js 20 or newer.
+Requirements: Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/notfixingit3/chorestar.git
@@ -127,7 +127,7 @@ PORT=8080 npm start
 
 Open `http://127.0.0.1:8080`.
 
-[CI](.github/workflows/ci.yml) runs on pull requests targeting `main` or `dev`, and on pushes to those branches. It installs from the lockfile with Node.js 20 (the same major version as the `node:20-alpine` image) and runs the test suite. There is no separate lint, typecheck, or application build script.
+[CI](.github/workflows/ci.yml) runs on pull requests targeting `main` or `dev`, and on pushes to those branches. It installs from the lockfile with Node.js 24 (the same major version as the `node:24-alpine` image) and runs the test suite. There is no separate lint, typecheck, or application build script.
 
 Run the same checks locally:
 

@@ -2,6 +2,14 @@
 
 All notable changes to ChoreStar are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use prerelease semantic versions while the project is in beta.
 
+## [Unreleased]
+
+### Changed
+
+- Upgraded Express to 5.3.0. Route patterns, `req.query` reads, JSON responses, 404 fallbacks, error middleware, and SSE behavior were verified against the full test suite; no server code changes were required.
+- Moved the Docker base image from `node:20-alpine` to `node:24-alpine` (Node 24 LTS) and aligned the CI workflow Node versions.
+- Configured Dependabot to stop proposing non-LTS Node majors (>= 25) for the Docker base image.
+
 ## [0.0.1-beta.8] - 2026-12-12
 
 ### Changed

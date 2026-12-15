@@ -13,6 +13,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # Only adopt even-numbered LTS majors manually; never propose non-LTS Node >= 25.
+      - dependency-name: "node"
+        versions: [">=25"]
   - package-ecosystem: docker-compose
     directory: /
     schedule:
