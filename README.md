@@ -129,6 +129,8 @@ Open `http://127.0.0.1:8080`.
 
 [CI](.github/workflows/ci.yml) runs on pull requests targeting `main` or `dev`, and on pushes to those branches. It installs from the lockfile with Node.js 24 (the same major version as the `node:24-alpine` image) and runs the test suite. There is no separate lint, typecheck, or application build script.
 
+A [security workflow](.github/workflows/security.yml) runs Trivy CVE scans (filesystem and Docker image, CRITICAL/HIGH fixable findings) on pull requests and pushes to `main`, and weekly on Mondays.
+
 Run the same checks locally:
 
 ```bash

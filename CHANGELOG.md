@@ -4,6 +4,10 @@ All notable changes to ChoreStar are documented here. The format is based on [Ke
 
 ## [Unreleased]
 
+### Added
+
+- Added a pinned Trivy CVE scanning workflow (`security.yml`) that scans the repository filesystem and the Docker image on pull requests and pushes to `main`, and weekly on Mondays.
+
 ### Changed
 
 - Upgraded Express to 5.3.0. Route patterns, `req.query` reads, JSON responses, 404 fallbacks, error middleware, and SSE behavior were verified against the full test suite; no server code changes were required.
