@@ -88,7 +88,7 @@ Open `http://<docker-host>:8282` and confirm the container is healthy:
 curl -fsS http://127.0.0.1:8282/healthz
 ```
 
-The image runs as the non-root `node` user. Create the bind-mounted `data` directory as the deployment user before starting the container.
+The image runs `node server.js` directly as the non-root `node` user, applies Alpine security upgrades during build, and omits runtime package managers (`npm`, `npx`, `corepack`, `yarn`). Create the bind-mounted `data` directory as the deployment user before starting the container.
 
 ## Deploy On docker1
 

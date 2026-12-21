@@ -14,6 +14,10 @@ All notable changes to ChoreStar are documented here. The format is based on [Ke
 - Moved the Docker base image from `node:20-alpine` to `node:24-alpine` (Node 24 LTS) and aligned the CI workflow Node versions.
 - Configured Dependabot to stop proposing non-LTS Node majors (>= 25) for the Docker base image.
 
+### Fixed
+
+- Hardened the Docker runtime image by upgrading Alpine OS packages (`apk upgrade --no-cache`), stripping bundled package managers (`npm`, `npx`, `corepack`, `yarn`) after `npm ci --omit=dev`, and running `node server.js` directly as `CMD`. This resolves the `busybox`/`ssl_client` (`CVE-2026-124747`) and npm-bundled `tar` HIGH CVE findings reported by Trivy.
+
 ## [0.0.1-beta.8] - 2026-12-12
 
 ### Changed
